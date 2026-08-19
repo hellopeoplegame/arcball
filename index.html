@@ -1,0 +1,1005 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Arc Ball — Jump, Climb</title>
+<script>
+  // Resilient ethers.js loader: tries several CDNs in order so a single CDN
+  // outage/block (common cause of "wallet connect doesn't work") doesn't
+  // break the whole page. Wallet code awaits window.ethersReady before use.
+  window.ethersReady = new Promise((resolve, reject) => {
+    const sources = [
+      'https://cdnjs.cloudflare.com/ajax/libs/ethers/6.13.4/ethers.umd.min.js',
+      'https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js',
+      'https://unpkg.com/ethers@6.13.4/dist/ethers.umd.min.js',
+    ];
+    (function tryLoad(i){
+      if(i >= sources.length){ reject(new Error('All ethers.js CDN sources failed to load')); return; }
+      const s = document.createElement('script');
+      s.src = sources[i];
+      s.onload = () => resolve();
+      s.onerror = () => tryLoad(i + 1);
+      document.head.appendChild(s);
+    })(0);
+  });
+</script>
+<style>
+  :root{
+    --bg:#0b1022; --bg2:#131b3a; --bg3:#1c2650;
+    --accent:#6dfacb; --accent-dim:#3fae8f;
+    --accent2:#ff6f61;
+    --text:#eef2ff; --text-dim:#9aa4c7;
+    --panel:rgba(255,255,255,0.06); --panel-border:rgba(255,255,255,0.12);
+    --danger:#ff5d6c;
+    --radius:18px;
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  [data-theme="light"]{
+    --bg:#eaf6ff; --bg2:#d7ecff; --bg3:#c3e2ff;
+    --accent:#2b6cff; --accent-dim:#1c4fc2;
+    --accent2:#ff7a3d;
+    --text:#12203a; --text-dim:#54628a;
+    --panel:rgba(10,25,60,0.05); --panel-border:rgba(10,25,60,0.10);
+    --danger:#e2394a;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{
+    margin:0; padding:0; width:100%; height:100%; overflow:hidden;
+    background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    touch-action:none; user-select:none;
+  }
+  #app{
+    position:fixed; inset:0;
+    display:flex; align-items:center; justify-content:center;
+    background:
+      radial-gradient(120% 90% at 50% -10%, var(--bg3), transparent 60%),
+      linear-gradient(180deg, var(--bg2), var(--bg) 60%);
+    transition:background .4s ease;
+  }
+  #stage{
+    position:relative;
+    width:100%; height:100%;
+    max-width:520px;
+    margin:0 auto;
+    overflow:hidden;
+  }
+  canvas{ position:absolute; inset:0; width:100%; height:100%; display:block; }
+
+  .screen{
+    position:absolute; inset:0;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:14px;
+    padding:calc(28px + var(--safe-top)) 28px calc(28px + var(--safe-bottom));
+    z-index:5;
+    animation:fadeIn .35s ease;
+  }
+  @keyframes fadeIn{ from{opacity:0; transform:translateY(6px);} to{opacity:1; transform:none;} }
+  .hidden{ display:none !important; }
+
+  .logo{
+    font-weight:800; font-size:44px; letter-spacing:-1px; line-height:1;
+    text-align:center; margin-bottom:2px;
+  }
+  .logo span{ color:var(--accent); }
+  .tagline{ color:var(--text-dim); font-size:14px; margin-bottom:18px; text-align:center; }
+
+  .btn{
+    appearance:none; border:none; cursor:pointer;
+    width:100%; max-width:280px;
+    padding:16px 22px; border-radius:999px;
+    font-size:16px; font-weight:700;
+    background:var(--panel); color:var(--text);
+    border:1px solid var(--panel-border);
+    display:flex; align-items:center; justify-content:center; gap:8px;
+    transition:transform .12s ease, background .2s ease;
+  }
+  .btn:active{ transform:scale(0.96); }
+  .btn.primary{ background:var(--accent); color:var(--bg); border:none; box-shadow:0 8px 24px -8px var(--accent); }
+  .btn.danger{ background:transparent; color:var(--danger); border:1px solid var(--danger); }
+  .btn.ghost{ background:transparent; border:1px solid var(--panel-border); }
+  .btn:disabled{ opacity:.5; cursor:default; }
+
+  .row{ display:flex; gap:10px; width:100%; max-width:280px; }
+  .row .btn{ flex:1; }
+
+  .panel{
+    width:100%; max-width:320px;
+    background:var(--panel); border:1px solid var(--panel-border);
+    border-radius:var(--radius); padding:18px;
+    display:flex; flex-direction:column; gap:14px;
+  }
+  .setting-row{
+    display:flex; align-items:center; justify-content:space-between;
+    font-size:15px; font-weight:600;
+  }
+  .switch{
+    width:48px; height:28px; border-radius:999px; background:var(--panel-border);
+    position:relative; cursor:pointer; border:none; padding:0; flex-shrink:0;
+  }
+  .switch::after{
+    content:''; position:absolute; top:3px; left:3px; width:22px; height:22px;
+    border-radius:50%; background:var(--text); transition:transform .18s ease, background .18s ease;
+  }
+  .switch.on{ background:var(--accent); }
+  .switch.on::after{ transform:translateX(20px); background:var(--bg); }
+
+  .seg{
+    display:flex; background:var(--panel); border:1px solid var(--panel-border);
+    border-radius:999px; padding:4px; gap:4px;
+  }
+  .seg button{
+    flex:1; border:none; background:transparent; color:var(--text-dim);
+    padding:8px 10px; border-radius:999px; font-weight:700; font-size:13px; cursor:pointer;
+  }
+  .seg button.active{ background:var(--accent); color:var(--bg); }
+
+  .hud{
+    position:absolute; top:0; left:0; right:0; z-index:6;
+    padding:calc(14px + var(--safe-top)) 18px 0;
+    display:flex; align-items:flex-start; justify-content:space-between;
+    pointer-events:none;
+  }
+  .score-badge{
+    font-size:32px; font-weight:800; color:var(--text);
+    text-shadow:0 2px 12px rgba(0,0,0,.25);
+  }
+  .pause-btn{
+    pointer-events:auto;
+    width:40px; height:40px; border-radius:50%;
+    background:var(--panel); border:1px solid var(--panel-border);
+    color:var(--text); font-size:16px; cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+  }
+
+  .stat{ text-align:center; }
+  .stat .num{ font-size:56px; font-weight:800; color:var(--accent); line-height:1; }
+  .stat .label{ color:var(--text-dim); font-size:13px; margin-top:6px; letter-spacing:.5px; text-transform:uppercase; }
+
+  .wallet-card{
+    width:100%; max-width:320px;
+    background:var(--panel); border:1px solid var(--panel-border);
+    border-radius:var(--radius); padding:16px; font-size:13px; color:var(--text-dim);
+    display:flex; flex-direction:column; gap:8px;
+  }
+  .wallet-addr{ font-family:ui-monospace,Menlo,Consolas,monospace; color:var(--text); font-size:13px; word-break:break-all; }
+  .badge{
+    display:inline-flex; align-items:center; gap:6px;
+    background:rgba(109,250,203,0.12); color:var(--accent);
+    border:1px solid var(--accent-dim); border-radius:999px;
+    padding:3px 10px; font-size:11px; font-weight:700; width:fit-content;
+  }
+  .badge.pending{ color:#ffcf6d; border-color:#c99a3a; background:rgba(255,207,109,.12); }
+  .badge.error{ color:var(--danger); border-color:var(--danger); background:rgba(255,93,108,.12); }
+  .dot{ width:6px; height:6px; border-radius:50%; background:currentColor; }
+
+  .fine-print{ font-size:11px; color:var(--text-dim); text-align:center; max-width:280px; line-height:1.5; opacity:.8; }
+
+  .top-close{
+    position:absolute; top:calc(16px + var(--safe-top)); right:16px; z-index:7;
+    width:36px; height:36px; border-radius:50%;
+    background:var(--panel); border:1px solid var(--panel-border); color:var(--text);
+    display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:15px;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="game"></canvas>
+
+    <!-- In-game HUD -->
+    <div class="hud hidden" id="hud">
+      <div class="score-badge" id="hudScore">0</div>
+      <button class="pause-btn" id="pauseBtn">❚❚</button>
+    </div>
+
+    <!-- MAIN MENU -->
+    <div class="screen" id="screen-menu">
+      <div class="logo">Arc<span>Ball</span></div>
+      <div class="tagline">Jump up, land on platforms, don't fall.</div>
+      <button class="btn primary" id="btnPlay">▶ Play</button>
+      <button class="btn ghost" id="btnSettings">⚙ Settings</button>
+      <button class="btn ghost" id="btnWalletMenu">🔗 Wallet &amp; Scores</button>
+      <div class="fine-print">Best score (this session): <b id="menuBest">0</b></div>
+    </div>
+
+    <!-- SETTINGS -->
+    <div class="screen hidden" id="screen-settings">
+      <div class="top-close" id="closeSettings">✕</div>
+      <div class="logo" style="font-size:26px;">Settings</div>
+      <div class="panel">
+        <div class="setting-row">
+          <span>🔊 Sound</span>
+          <button class="switch on" id="toggleSound"></button>
+        </div>
+        <div class="setting-row" style="flex-direction:column; align-items:stretch; gap:8px;">
+          <span>🎨 Theme</span>
+          <div class="seg" id="themeSeg">
+            <button data-theme="dark" class="active">Night</button>
+            <button data-theme="light">Day</button>
+          </div>
+        </div>
+      </div>
+      <button class="btn ghost" id="btnBackFromSettings">Back</button>
+    </div>
+
+    <!-- WALLET / SCORE SAVE HUB (from menu) -->
+    <div class="screen hidden" id="screen-wallet">
+      <div class="top-close" id="closeWallet">✕</div>
+      <div class="logo" style="font-size:26px;">Wallet</div>
+      <div class="wallet-card" id="walletCardMenu">
+        <span id="walletStatusMenu">Wallet not connected.</span>
+        <span id="walletBalanceMenu" class="hidden wallet-addr"></span>
+      </div>
+      <button class="btn primary" id="btnConnectWalletMenu">Connect Wallet (Arc Testnet)</button>
+      <button class="btn danger hidden" id="btnDisconnectMenu">Forget Connection</button>
+      <a class="btn ghost" id="btnFaucetMenu" href="https://faucet.circle.com" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">🚰 Get Testnet USDC (Faucet)</a>
+      <div class="fine-print">Requires a real wallet: a browser extension (MetaMask, Rabby, Coinbase Wallet, etc.) on desktop, or opening this page inside your wallet app's built-in browser on mobile — regular mobile browsers can't connect. Arc Testnet (Chain ID 5042002) is added/selected automatically on connect. Transaction fees are paid in testnet USDC — grab some from the faucet above if you're out.</div>
+    </div>
+
+    <!-- GAME OVER -->
+    <div class="screen hidden" id="screen-gameover">
+      <div class="stat">
+        <div class="num" id="finalScore">0</div>
+        <div class="label">Score</div>
+      </div>
+      <div class="fine-print" id="bestNote">Best: 0</div>
+
+      <div class="wallet-card hidden" id="saveCard">
+        <span id="walletStatusGO">Wallet not connected.</span>
+        <span id="txStatus" class="hidden badge"></span>
+        <span id="txHashLine" class="hidden wallet-addr"></span>
+      </div>
+
+      <button class="btn ghost hidden" id="btnConnectGO">🔗 Connect Wallet</button>
+      <button class="btn primary hidden" id="btnSaveScore">💾 Save Score On-Chain (Arc Testnet · ~0.0001 USDC)</button>
+
+      <div class="row">
+        <button class="btn primary" id="btnRetry">↻ Retry</button>
+        <button class="btn ghost" id="btnToMenu">🏠 Menu</button>
+      </div>
+    </div>
+
+    <!-- PAUSE -->
+    <div class="screen hidden" id="screen-pause">
+      <div class="logo" style="font-size:26px;">Paused</div>
+      <button class="btn primary" id="btnResume">▶ Resume</button>
+      <button class="btn ghost" id="btnPauseSettings">⚙ Settings</button>
+      <button class="btn danger" id="btnQuitToMenu">🏠 Back to Menu</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ---------------- State ---------------- */
+  const state = {
+    screen: 'menu',
+    soundOn: true,
+    theme: 'dark',
+    bestScore: 0,
+    wallet: { connected:false, address:null },
+  };
+
+  const $ = (id)=>document.getElementById(id);
+  const stage = $('stage');
+  const canvas = $('game');
+  const ctx = canvas.getContext('2d');
+
+  function show(screenId){
+    document.querySelectorAll('.screen').forEach(el=>el.classList.add('hidden'));
+    if(screenId) $(screenId).classList.remove('hidden');
+    state.screen = screenId ? screenId.replace('screen-','') : null;
+  }
+
+  function applyTheme(t){
+    state.theme = t;
+    document.documentElement.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
+    document.querySelectorAll('#themeSeg button').forEach(b=>{
+      b.classList.toggle('active', b.dataset.theme === t);
+    });
+  }
+
+  /* ---------------- Sound (Web Audio, no assets) ---------------- */
+  let actx = null;
+  function ensureAudio(){
+    if(!actx){
+      try{ actx = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){ actx=null; }
+    }
+    return actx;
+  }
+  function beep(freq, dur, type, vol){
+    if(!state.soundOn) return;
+    const ac = ensureAudio();
+    if(!ac) return;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = type || 'sine';
+    osc.frequency.value = freq;
+    gain.gain.value = vol || 0.06;
+    osc.connect(gain); gain.connect(ac.destination);
+    const now = ac.currentTime;
+    gain.gain.setValueAtTime(gain.gain.value, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.start(now);
+    osc.stop(now + dur);
+  }
+  function sfxJump(){ beep(520, 0.12, 'sine', 0.07); }
+  function sfxScore(){ beep(880, 0.09, 'triangle', 0.06); }
+  function sfxGameOver(){ beep(220,0.3,'sawtooth',0.05); setTimeout(()=>beep(140,0.35,'sawtooth',0.05),120); }
+  function sfxTap(){ beep(700,0.05,'square',0.03); }
+
+  /* ---------------- Canvas sizing ---------------- */
+  let W=0,H=0,DPR=1;
+  function resize(){
+    const rect = stage.getBoundingClientRect();
+    DPR = Math.min(window.devicePixelRatio||1, 2.5);
+    W = rect.width; H = rect.height;
+    canvas.width = W*DPR; canvas.height = H*DPR;
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+  }
+  window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', ()=>setTimeout(resize,200));
+
+  /* ---------------- Game constants ---------------- */
+  const GRAVITY = 0.32;
+  const JUMP_VELOCITY = -11.2;
+  const BALL_R = 16;
+  const PLATFORM_W = 66;
+  const PLATFORM_H = 14;
+  const V_GAP_MIN = 68;
+  const V_GAP_MAX = 108;
+
+  let ball, platforms, cameraY, score, running, paused, touchTargetX, particles, bgStars;
+
+  function resetGame(){
+    resize();
+    ball = { x: W/2, y: H - 120, vy: JUMP_VELOCITY*0.6, vx:0, r: BALL_R, squash:0 };
+    platforms = [];
+    cameraY = 0;
+    score = 0;
+    running = true;
+    paused = false;
+    touchTargetX = ball.x;
+    particles = [];
+
+    // starting platform right under the ball
+    platforms.push({ x: W/2 - PLATFORM_W/2, y: H - 70, w: PLATFORM_W, h: PLATFORM_H, type:'static', vx:0, landed:true, id:0 });
+
+    let y = H - 70;
+    let idc = 1;
+    while(y > -H){
+      y -= rand(V_GAP_MIN, V_GAP_MAX);
+      platforms.push(makePlatform(y, idc++));
+    }
+    bgStars = [];
+    for(let i=0;i<40;i++){
+      bgStars.push({ x: Math.random()*W, y: Math.random()*H*3, r: Math.random()*1.6+0.4, s: Math.random()*0.4+0.1 });
+    }
+    $('hudScore').textContent = '0';
+  }
+
+  let platformIdCounter = 1;
+  function makePlatform(y, id){
+    const w = PLATFORM_W;
+    const x = rand(10, Math.max(10,W-10-w));
+    const roll = Math.random();
+    let type = 'static';
+    if(roll > 0.82) type = 'moving';
+    return { x, y, w, h:PLATFORM_H, type, vx: type==='moving' ? (Math.random()<0.5?1:-1)*rand(0.6,1.4) : 0, landed:false, id: id!=null?id:(platformIdCounter++) };
+  }
+  function rand(a,b){ return a + Math.random()*(b-a); }
+
+  /* ---------------- Input ---------------- */
+  function pointerX(e){
+    const rect = stage.getBoundingClientRect();
+    const cx = (e.touches ? e.touches[0].clientX : e.clientX);
+    return cx - rect.left;
+  }
+  stage.addEventListener('pointerdown', (e)=>{
+    if(state.screen !== 'playing') return;
+    touchTargetX = pointerX(e);
+    dragging = true;
+  });
+  let dragging = false;
+  stage.addEventListener('pointermove', (e)=>{
+    if(!dragging || state.screen !== 'playing') return;
+    touchTargetX = pointerX(e);
+  });
+  window.addEventListener('pointerup', ()=>{ dragging = false; });
+
+  /* ---------------- Update / physics ---------------- */
+  function update(){
+    if(!running || paused) return;
+
+    // horizontal follow (smooth)
+    const dx = touchTargetX - ball.x;
+    ball.vx += dx * 0.02;
+    ball.vx *= 0.86;
+    ball.x += ball.vx;
+
+    // wrap around edges
+    if(ball.x < -ball.r) ball.x = W + ball.r;
+    if(ball.x > W + ball.r) ball.x = -ball.r;
+
+    // gravity
+    ball.vy += GRAVITY;
+    ball.y += ball.vy;
+
+    if(ball.squash>0) ball.squash -= 0.04;
+
+    // camera follows when ball goes above 42% of screen
+    const threshold = H*0.42;
+    if(ball.y < threshold){
+      const shift = threshold - ball.y;
+      ball.y = threshold;
+      cameraY += shift;
+      for(const p of platforms) p.y += shift;
+      for(const s of bgStars) s.y += shift*0.4;
+    }
+
+    // moving platforms
+    for(const p of platforms){
+      if(p.type==='moving'){
+        p.x += p.vx;
+        if(p.x < 4 || p.x + p.w > W-4) p.vx *= -1;
+      }
+    }
+
+    // collision (only when falling)
+    if(ball.vy > 0){
+      for(const p of platforms){
+        const withinX = ball.x + ball.r*0.6 > p.x && ball.x - ball.r*0.6 < p.x + p.w;
+        const withinY = ball.y + ball.r >= p.y && ball.y + ball.r <= p.y + p.h + ball.vy;
+        if(withinX && withinY){
+          ball.vy = JUMP_VELOCITY;
+          ball.squash = 1;
+          spawnBurst(ball.x, p.y);
+          if(!p.landed){
+            p.landed = true;
+            score += 1;
+            $('hudScore').textContent = String(score);
+            sfxScore();
+          } else {
+            sfxJump();
+          }
+        }
+      }
+    }
+
+    // recycle platforms that fall below screen; add new ones above
+    for(let i=platforms.length-1;i>=0;i--){
+      if(platforms[i].y > H+40){
+        platforms.splice(i,1);
+      }
+    }
+    let minY = Math.min(...platforms.map(p=>p.y), H);
+    while(minY > -60){
+      minY -= rand(V_GAP_MIN, V_GAP_MAX);
+      platforms.push(makePlatform(minY));
+    }
+
+    // particles
+    for(let i=particles.length-1;i>=0;i--){
+      const pt = particles[i];
+      pt.x += pt.vx; pt.y += pt.vy; pt.vy += 0.15; pt.life -= 1;
+      if(pt.life<=0) particles.splice(i,1);
+    }
+
+    // game over: ball falls below visible screen
+    if(ball.y - ball.r > H){
+      endGame();
+    }
+  }
+
+  function spawnBurst(x,y){
+    for(let i=0;i<6;i++){
+      particles.push({ x, y, vx:rand(-2,2), vy:rand(-3,-0.5), life:20, r:rand(1.5,3) });
+    }
+  }
+
+  /* ---------------- Render ---------------- */
+  function themeColors(){
+    const cs = getComputedStyle(document.documentElement);
+    return {
+      accent: cs.getPropertyValue('--accent').trim(),
+      accent2: cs.getPropertyValue('--accent2').trim(),
+      text: cs.getPropertyValue('--text').trim(),
+      textDim: cs.getPropertyValue('--text-dim').trim(),
+    };
+  }
+
+  function draw(){
+    ctx.clearRect(0,0,W,H);
+    const col = themeColors();
+
+    // stars / ambient dots
+    ctx.globalAlpha = 0.5;
+    for(const s of bgStars){
+      const yy = s.y % (H*3);
+      ctx.beginPath();
+      ctx.fillStyle = col.textDim;
+      ctx.globalAlpha = s.s;
+      ctx.arc(s.x, yy, s.r, 0, Math.PI*2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // platforms
+    for(const p of platforms){
+      ctx.beginPath();
+      const grad = ctx.createLinearGradient(p.x,p.y,p.x,p.y+p.h);
+      grad.addColorStop(0, p.type==='moving' ? col.accent2 : col.accent);
+      grad.addColorStop(1, 'rgba(0,0,0,0.15)');
+      ctx.fillStyle = grad;
+      roundRect(ctx, p.x, p.y, p.w, p.h, 7);
+      ctx.fill();
+    }
+
+    // particles
+    for(const pt of particles){
+      ctx.globalAlpha = Math.max(pt.life/20,0);
+      ctx.beginPath();
+      ctx.fillStyle = col.accent;
+      ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI*2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // ball (with squash)
+    const sq = ball.squash;
+    const rx = ball.r * (1 + sq*0.35);
+    const ry = ball.r * (1 - sq*0.35);
+    ctx.save();
+    ctx.translate(ball.x, ball.y);
+    ctx.beginPath();
+    ctx.fillStyle = col.accent;
+    ctx.shadowColor = col.accent;
+    ctx.shadowBlur = 18;
+    ctx.ellipse(0,0, rx, ry, 0, 0, Math.PI*2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    // simple face
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath(); ctx.arc(-rx*0.32, -ry*0.05, 1.6, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(rx*0.32, -ry*0.05, 1.6, 0, Math.PI*2); ctx.fill();
+    ctx.restore();
+  }
+
+  function roundRect(ctx,x,y,w,h,r){
+    ctx.beginPath();
+    ctx.moveTo(x+r,y);
+    ctx.arcTo(x+w,y,x+w,y+h,r);
+    ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r);
+    ctx.arcTo(x,y,x+w,y,r);
+    ctx.closePath();
+  }
+
+  let rafId = null;
+  function loop(){
+    update();
+    draw();
+    rafId = requestAnimationFrame(loop);
+  }
+
+  /* ---------------- Game flow ---------------- */
+  function startGame(){
+    resetGame();
+    show('screen-gameover'); // hide it, will show hud+canvas
+    document.querySelectorAll('.screen').forEach(el=>el.classList.add('hidden'));
+    $('hud').classList.remove('hidden');
+    state.screen = 'playing';
+    if(!rafId) loop();
+  }
+
+  function endGame(){
+    running = false;
+    sfxGameOver();
+    $('hud').classList.add('hidden');
+    if(score > state.bestScore){ state.bestScore = score; }
+    $('finalScore').textContent = String(score);
+    $('bestNote').textContent = 'Best: ' + state.bestScore;
+    $('menuBest').textContent = String(state.bestScore);
+    refreshWalletUI();
+    show('screen-gameover');
+  }
+
+  function pauseGame(){
+    if(state.screen !== 'playing') return;
+    paused = true;
+    show('screen-pause');
+  }
+  function resumeGame(){
+    paused = false;
+    document.querySelectorAll('.screen').forEach(el=>el.classList.add('hidden'));
+    $('hud').classList.remove('hidden');
+    state.screen = 'playing';
+  }
+  function quitToMenu(){
+    running = false; paused = false;
+    $('hud').classList.add('hidden');
+    $('menuBest').textContent = String(state.bestScore);
+    show('screen-menu');
+  }
+
+  /* ---------------- Wallet (REAL — Arc Testnet) ---------------- */
+  // Source: https://docs.arc.io/arc/references/connect-to-arc and
+  // https://docs.arc.io/arc/references/gas-and-fees (verified live, August 2026).
+  //
+  // Arc Testnet network facts used below:
+  //   Chain ID:        5042002 (0x4cef52)
+  //   RPC URL:         https://rpc.testnet.arc.io
+  //   Native currency: USDC, 18 decimals (native gas token — NOT the same as
+  //                    the optional ERC-20 USDC interface, which uses 6 decimals)
+  //   Explorer:        https://testnet.arcscan.app
+  //   Faucet:          https://faucet.circle.com
+  //   Min base fee:    ~160 Gwei (aim for maxFeePerGas >= 160 Gwei so the tx
+  //                    doesn't get stuck pending)
+  //
+  // OPTIONAL: if you deploy the included ScoreBoard.sol contract (see the
+  // separate file/instructions), paste its deployed address below and this
+  // code will call submitScore(uint256) on it instead of doing a plain
+  // self-transfer with the score embedded in the tx's calldata. Both paths
+  // produce a REAL, signed, on-chain Arc Testnet transaction — the fallback
+  // just doesn't need a contract deployment to work out of the box.
+  const ARC_TESTNET = {
+    chainIdHex: '0x4cef52',
+    chainIdDec: 5042002,
+    chainName: 'Arc Testnet',
+    rpcUrls: ['https://rpc.testnet.arc.io'],
+    nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 },
+    blockExplorerUrls: ['https://testnet.arcscan.app'],
+    faucetUrl: 'https://faucet.circle.com',
+  };
+  const SCORE_FEE_USDC = '0.0001';           // tiny native-USDC amount sent with the tx
+  const SCORE_FEE_RECIPIENT = '0x85b6e8f426d189029c00c042930fb5561e8b22c3'; // where the fee + score data is sent (fallback path, no contract needed)
+  const SCOREBOARD_CONTRACT_ADDRESS = null;  // e.g. '0xYourDeployedContract...'
+  const SCOREBOARD_ABI = [
+    'function submitScore(uint256 score) external payable'
+  ];
+  const MIN_FEE_GWEI = 160; // Arc Testnet's enforced minimum base fee
+
+  let ethProvider = null;   // ethers.BrowserProvider
+  let ethSigner = null;
+
+  // --- EIP-6963 wallet discovery (secondary signal) ----------------------
+  // Some multi-wallet setups announce via this event instead of/along with
+  // window.ethereum. We keep listening the whole session (not just once at
+  // load) since a wallet can announce itself late.
+  const discoveredProviders = [];
+  window.addEventListener('eip6963:announceProvider', (event) => {
+    if(event.detail && event.detail.provider && !discoveredProviders.includes(event.detail)){
+      discoveredProviders.push(event.detail);
+    }
+  });
+  function requestEip6963Providers(){
+    window.dispatchEvent(new Event('eip6963:requestProvider'));
+  }
+  requestEip6963Providers();
+
+  function getInjectedProvider(){
+    // window.ethereum is still how the vast majority of wallets (MetaMask,
+    // Rabby, Coinbase Wallet, Trust Wallet's in-app browser, etc.) expose
+    // themselves — check it first.
+    if(typeof window.ethereum !== 'undefined'){
+      if(window.ethereum.providers && window.ethereum.providers.length){
+        return window.ethereum.providers[0];
+      }
+      return window.ethereum;
+    }
+    if(discoveredProviders.length) return discoveredProviders[0].provider;
+    return null;
+  }
+
+  // Some wallets inject window.ethereum a little after the page's first
+  // paint. Instead of failing immediately, wait briefly and re-check.
+  function waitForInjectedProvider(timeoutMs){
+    return new Promise((resolve) => {
+      const existing = getInjectedProvider();
+      if(existing){ resolve(existing); return; }
+      requestEip6963Providers();
+      const start = Date.now();
+      const iv = setInterval(() => {
+        const p = getInjectedProvider();
+        if(p || Date.now() - start > timeoutMs){
+          clearInterval(iv);
+          resolve(p || null);
+        }
+      }, 150);
+    });
+  }
+
+  function isMobileDevice(){
+    return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  }
+
+  async function ensureArcNetwork(injected){
+    const currentHex = await injected.request({ method: 'eth_chainId' });
+    if(currentHex.toLowerCase() === ARC_TESTNET.chainIdHex.toLowerCase()) return;
+    try{
+      await injected.request({
+        method: 'wallet_switchEthereumChain',
+        params: [{ chainId: ARC_TESTNET.chainIdHex }],
+      });
+    }catch(switchErr){
+      // 4902 = chain not added to the wallet yet
+      if(switchErr && (switchErr.code === 4902 || (switchErr.data && switchErr.data.originalError && switchErr.data.originalError.code === 4902))){
+        await injected.request({
+          method: 'wallet_addEthereumChain',
+          params: [{
+            chainId: ARC_TESTNET.chainIdHex,
+            chainName: ARC_TESTNET.chainName,
+            rpcUrls: ARC_TESTNET.rpcUrls,
+            nativeCurrency: ARC_TESTNET.nativeCurrency,
+            blockExplorerUrls: ARC_TESTNET.blockExplorerUrls,
+          }],
+        });
+      } else {
+        throw switchErr;
+      }
+    }
+  }
+
+  let connecting = false;
+  async function connectWallet(){
+    if(connecting) return;
+    connecting = true;
+    const connectBtns = [$('btnConnectWalletMenu'), $('btnConnectGO')].filter(Boolean);
+    connectBtns.forEach(b => b.disabled = true);
+
+    try{
+      // Make sure ethers.js actually loaded before doing anything else —
+      // this was the most likely cause of connect silently misbehaving.
+      try{
+        await window.ethersReady;
+      }catch(loadErr){
+        alert('Could not load the wallet library (ethers.js) — check your internet connection or try disabling any ad-blocker/VPN for this site, then reload the page.');
+        return;
+      }
+      if(typeof ethers === 'undefined'){
+        alert('Wallet library failed to initialize. Please reload the page and try again.');
+        return;
+      }
+
+      const injected = await waitForInjectedProvider(1200);
+      if(!injected){
+        // Mobile browsers (Chrome/Safari on a phone) don't support extensions
+        // at all — window.ethereum simply doesn't exist there. The fix is to
+        // open the site inside the wallet app's own in-app browser instead,
+        // where it injects window.ethereum just like a desktop extension.
+        if(isMobileDevice()){
+          const goToMetaMaskApp = confirm(
+            "No in-browser wallet detected — this is normal on a phone's regular browser.\n\n" +
+            "Open this page inside the MetaMask app instead? (Install MetaMask first if you haven't.)"
+          );
+          if(goToMetaMaskApp){
+            const dappUrl = window.location.host + window.location.pathname + window.location.search;
+            window.location.href = 'https://metamask.app.link/dapp/' + dappUrl;
+          }
+        } else {
+          alert('No browser wallet found. Install a wallet extension like MetaMask, Rabby, or Coinbase Wallet, then reload this page.');
+          window.open('https://metamask.io/download/', '_blank', 'noopener');
+        }
+        return;
+      }
+
+      await injected.request({ method: 'eth_requestAccounts' });
+      await ensureArcNetwork(injected);
+      ethProvider = new ethers.BrowserProvider(injected);
+      ethSigner = await ethProvider.getSigner();
+      const address = await ethSigner.getAddress();
+      state.wallet.connected = true;
+      state.wallet.address = address;
+
+      // Keep our state in sync if the user switches/disconnects accounts
+      // or networks from inside the wallet itself.
+      if(injected.on && !injected.__arcballListenersAdded){
+        injected.__arcballListenersAdded = true;
+        injected.on('accountsChanged', (accs) => {
+          if(!accs || accs.length === 0){ disconnectWallet(); }
+          else { state.wallet.address = accs[0]; refreshWalletUI(); }
+        });
+        injected.on('chainChanged', () => { refreshWalletUI(); });
+      }
+
+      sfxTap();
+      await refreshWalletUI();
+    }catch(err){
+      console.error('connectWallet failed', err);
+      if(err && (err.code === 4001 || err.code === 'ACTION_REJECTED')){
+        // user rejected in their wallet — no alert needed
+      } else {
+        alert('Wallet connection failed: ' + (err && err.message ? err.message : 'unknown error') + '\n\n(See the browser console for full details.)');
+      }
+    } finally {
+      connecting = false;
+      connectBtns.forEach(b => b.disabled = false);
+    }
+  }
+
+  function disconnectWallet(){
+    // Wallet extensions don't expose a programmatic "disconnect" — this just
+    // forgets the local session; the wallet itself stays connected to the site
+    // until the user revokes it from within the extension.
+    state.wallet.connected = false;
+    state.wallet.address = null;
+    ethProvider = null;
+    ethSigner = null;
+    refreshWalletUI();
+  }
+
+  function truncate(addr){
+    return addr ? (addr.slice(0,6) + '…' + addr.slice(-4)) : '';
+  }
+
+  async function refreshWalletUI(){
+    const connected = state.wallet.connected;
+    const addr = state.wallet.address;
+
+    $('walletStatusMenu').textContent = connected
+      ? ('Connected: ' + truncate(addr) + ' · Arc Testnet')
+      : 'Wallet not connected.';
+    $('btnConnectWalletMenu').classList.toggle('hidden', connected);
+    $('btnDisconnectMenu').classList.toggle('hidden', !connected);
+
+    const balEl = $('walletBalanceMenu');
+    if(connected && ethProvider){
+      try{
+        const bal = await ethProvider.getBalance(addr);
+        balEl.textContent = 'Balance: ' + ethers.formatUnits(bal, 18) + ' USDC (testnet)';
+        balEl.classList.remove('hidden');
+      }catch(e){ balEl.classList.add('hidden'); }
+    } else {
+      balEl.classList.add('hidden');
+    }
+
+    $('walletStatusGO').textContent = connected
+      ? ('Connected: ' + truncate(addr))
+      : 'Connect a wallet to save your score on-chain.';
+    $('saveCard').classList.remove('hidden');
+    $('btnConnectGO').classList.toggle('hidden', connected);
+    $('btnSaveScore').classList.toggle('hidden', !connected);
+    $('txStatus').classList.add('hidden');
+    $('txHashLine').classList.add('hidden');
+  }
+
+  async function saveScoreOnChain(){
+    const txBtn = $('btnSaveScore');
+    const statusEl = $('txStatus');
+    const lineEl = $('txHashLine');
+    txBtn.disabled = true;
+    statusEl.className = 'badge pending';
+    statusEl.innerHTML = '<span class="dot"></span> Waiting for wallet approval…';
+    statusEl.classList.remove('hidden');
+    lineEl.classList.add('hidden');
+
+    try{
+      try{
+        await window.ethersReady;
+      }catch(loadErr){
+        throw new Error('Wallet library (ethers.js) failed to load — check your connection and reload the page.');
+      }
+      if(typeof ethers === 'undefined'){
+        throw new Error('Wallet library failed to initialize. Please reload the page and try again.');
+      }
+
+      if(!ethSigner){
+        const injected = await waitForInjectedProvider(1200);
+        if(!injected) throw new Error('No wallet connection found. Tap "Connect Wallet" first.');
+        ethProvider = new ethers.BrowserProvider(injected);
+        ethSigner = await ethProvider.getSigner();
+      }
+
+      // Make sure the min-base-fee requirement is met so the tx doesn't stall.
+      const minFeeWei = ethers.parseUnits(String(MIN_FEE_GWEI), 'gwei');
+      const feeData = await ethProvider.getFeeData();
+      const maxFeePerGas = feeData.maxFeePerGas && feeData.maxFeePerGas > minFeeWei
+        ? feeData.maxFeePerGas : minFeeWei;
+      const maxPriorityFeePerGas = feeData.maxPriorityFeePerGas && feeData.maxPriorityFeePerGas < maxFeePerGas
+        ? feeData.maxPriorityFeePerGas : minFeeWei;
+
+      // Always submit the session's HIGHEST score, not just this round's,
+      // so re-saving after a worse run doesn't overwrite a better one.
+      const scoreToSubmit = Math.max(state.bestScore, score);
+
+      let tx;
+      if(SCOREBOARD_CONTRACT_ADDRESS){
+        // Real contract call path (once you've deployed ScoreBoard.sol).
+        const contract = new ethers.Contract(SCOREBOARD_CONTRACT_ADDRESS, SCOREBOARD_ABI, ethSigner);
+        tx = await contract.submitScore(scoreToSubmit, {
+          value: ethers.parseUnits(SCORE_FEE_USDC, 18),
+          maxFeePerGas, maxPriorityFeePerGas,
+        });
+      } else {
+        // Fallback path: no contract needed. A tiny fee transaction to
+        // SCORE_FEE_RECIPIENT that records the score as UTF-8 calldata —
+        // a real, signed, on-chain Arc Testnet transaction anyone can
+        // verify on ArcScan.
+        const address = await ethSigner.getAddress();
+        const payload = ethers.hexlify(ethers.toUtf8Bytes(
+          'ARCBALL_SCORE:' + scoreToSubmit + ':player:' + address + ':' + Date.now()
+        ));
+        tx = await ethSigner.sendTransaction({
+          to: SCORE_FEE_RECIPIENT,
+          value: ethers.parseUnits(SCORE_FEE_USDC, 18),
+          data: payload,
+          maxFeePerGas, maxPriorityFeePerGas,
+        });
+      }
+
+      statusEl.innerHTML = '<span class="dot"></span> Transaction sent, awaiting confirmation…';
+      const receipt = await tx.wait();
+
+      statusEl.className = 'badge';
+      statusEl.innerHTML = '<span class="dot"></span> Best score (' + scoreToSubmit + ') saved on-chain ✔ (block ' + receipt.blockNumber + ')';
+      lineEl.innerHTML = 'tx: <a href="' + ARC_TESTNET.blockExplorerUrls[0] + '/tx/' + tx.hash + '" target="_blank" rel="noopener noreferrer" style="color:inherit;">' + truncate(tx.hash) + ' ↗</a>';
+      lineEl.classList.remove('hidden');
+      sfxScore();
+    }catch(err){
+      console.error('saveScoreOnChain failed', err);
+      statusEl.className = 'badge error';
+      let msg = (err && err.message) ? err.message : 'Transaction failed, try again';
+      if(err && (err.code === 'ACTION_REJECTED' || err.code === 4001)){
+        msg = 'Transaction rejected in wallet';
+      } else if(err && /insufficient funds/i.test(err.message||'')){
+        msg = 'Not enough testnet USDC — get some from the faucet';
+      }
+      statusEl.innerHTML = '<span class="dot"></span> ' + msg;
+      sfxGameOver();
+    }finally{
+      txBtn.disabled = false;
+    }
+  }
+
+  /* ---------------- Wire up UI ---------------- */
+  $('btnPlay').addEventListener('click', ()=>{ ensureAudio(); startGame(); });
+  $('btnSettings').addEventListener('click', ()=>show('screen-settings'));
+  $('btnBackFromSettings').addEventListener('click', ()=>show('screen-menu'));
+  $('closeSettings').addEventListener('click', ()=>{
+    if(paused) show('screen-pause'); else show('screen-menu');
+  });
+  $('btnWalletMenu').addEventListener('click', ()=>{ refreshWalletUI(); show('screen-wallet'); });
+  $('closeWallet').addEventListener('click', ()=>show('screen-menu'));
+
+  $('toggleSound').addEventListener('click', (e)=>{
+    state.soundOn = !state.soundOn;
+    e.currentTarget.classList.toggle('on', state.soundOn);
+    if(state.soundOn){ ensureAudio(); sfxTap(); }
+  });
+  $('themeSeg').addEventListener('click', (e)=>{
+    const btn = e.target.closest('button[data-theme]');
+    if(!btn) return;
+    applyTheme(btn.dataset.theme);
+  });
+
+  $('pauseBtn').addEventListener('click', pauseGame);
+  $('btnResume').addEventListener('click', resumeGame);
+  $('btnPauseSettings').addEventListener('click', ()=>show('screen-settings'));
+  $('btnQuitToMenu').addEventListener('click', quitToMenu);
+
+  $('btnRetry').addEventListener('click', ()=>{ ensureAudio(); startGame(); });
+  $('btnToMenu').addEventListener('click', quitToMenu);
+
+  $('btnConnectWalletMenu').addEventListener('click', connectWallet);
+  $('btnDisconnectMenu').addEventListener('click', disconnectWallet);
+  $('btnConnectGO').addEventListener('click', connectWallet);
+  $('btnSaveScore').addEventListener('click', saveScoreOnChain);
+
+  // prevent page scroll/bounce on mobile
+  document.addEventListener('touchmove', (e)=>e.preventDefault(), { passive:false });
+
+  /* ---------------- Init ---------------- */
+  applyTheme('dark');
+  resize();
+  show('screen-menu');
+  // idle background animation on menu (subtle floating stars) not required; keep static canvas blank behind menu.
+})();
+</script>
+</body>
+</html>
